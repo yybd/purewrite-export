@@ -2,6 +2,16 @@
 
 The release notes of each version; the tag's message is the version's section.
 
+## 0.4.4
+
+- Underline, subscript and superscript in a note (`<u>`, `<sub>`, `<sup>`) are exported
+  as formatting in Word, PDF, EPUB and HTML, where they came out as raw tags.
+- With the first-line indent on, a Chinese paragraph opens two characters in and a
+  Japanese one a single character, every paragraph including the first under a
+  heading; other languages keep the book's rule.
+- A paragraph's direction follows most of its words, not its first letter: a Hebrew
+  sentence that opens with an English term is exported right to left.
+
 ## 0.4.3
 
 - Passes the directory review again: the last inline style the review flagged in
