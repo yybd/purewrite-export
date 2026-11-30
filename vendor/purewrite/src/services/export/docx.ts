@@ -1,9 +1,9 @@
 import type { JSONContent } from '@tiptap/core';
-import { firstStrongDirection } from '../../extensions/ParagraphDirection';
 import { CITATION_MARK, LIST_END_MARK, LIST_START_MARK } from '../sources';
-import { DirectionTracker, plainText, splitByDirection } from './direction';
+import { DirectionTracker, jsonDirection, plainText, splitByDirection } from './direction';
 import { DEFAULT_TEMPLATE, FIRST_LINE_INDENT, type ExportTemplate } from './templates';
 import { zip, type ZipEntry } from './zip';
+import { indentChars } from '../../extensions/CjkIndent';
 
 /**
  * A folder of chapters as one Word document.
@@ -245,7 +245,10 @@ class DocxWriter {
         let previous: JSONContent | null = null;
         for (const node of chapter.doc.content ?? []) {
             if (node.type === 'footnoteDefinition') continue;
-            const firstLine = this.firstLineIndent && isTextParagraph(node) && previous !== null && isTextParagraph(previous);
+            // A Chinese or Japanese paragraph is indented wherever it stands
+            // (CjkIndent.ts); any other only after another paragraph, as in a book.
+            const firstLine = this.firstLineIndent && isTextParagraph(node)
+                && ((previous !== null && isTextParagraph(previous)) || indentChars(plainText(node)) !== null);
             const tight = this.firstLineIndent && isTextParagraph(node);
             this.block(node, tight ? { firstLine, tight } : {}, this.body);
             previous = node;
@@ -362,7 +365,7 @@ class DocxWriter {
             pPr += `<w:pBdr><w:${rtl ? 'right' : 'left'} w:val="single" w:sz="18" w:space="8" w:color="BBBBBB"/></w:pBdr>`;
         }
         if (rtl) pPr += '<w:bidi/>';
-        const indent = this.indentFor(ctx) ?? (ctx.firstLine ? `<w:ind w:firstLine="${FIRST_LINE_INDENT}"/>` : null);
+        const indent = this.indentFor(ctx) ?? (ctx.firstLine ? firstLineIndent(node, this.template.bodySize) : null);
         if (indent !== null) pPr += indent;
         if (ctx.tight) pPr += '<w:contextualSpacing/>';
         const jc = this.justification((node.attrs?.textAlign as string | null | undefined) ?? ctx.align ?? null, rtl, isImageOnly(node));
@@ -526,7 +529,7 @@ class DocxWriter {
 
         const id = this.nextFootnoteId++;
         this.inFootnote = true;
-        const dir = firstStrongDirection(plainText(definition)) ?? (rtl ? 'rtl' : 'ltr');
+        const dir = jsonDirection(definition) ?? (rtl ? 'rtl' : 'ltr');
         const paragraphs: string[] = [];
         this.directions.aside(() => {
             for (const child of definition.content ?? []) this.block(child, { dir }, paragraphs);
@@ -648,6 +651,20 @@ class DocxWriter {
 // ── Node helpers ────────────────────────────────────────────────────────────
 
 export { plainText };
+
+/**
+ * A body paragraph's first-line indent. A Chinese paragraph opens two
+ * characters in and a Japanese one a single character (CjkIndent.ts): Word
+ * has a unit for exactly that, hundredths of a character, which follows the
+ * font size; the twips beside it are for readers that do not know the unit.
+ * `bodySize` is in half-points, so a character is ten times that in twips.
+ */
+function firstLineIndent(node: JSONContent, bodySize: number): string {
+    const chars = indentChars(plainText(node));
+    if (!chars) return `<w:ind w:firstLine="${FIRST_LINE_INDENT}"/>`;
+    return `<w:ind w:firstLineChars="${chars * 100}" w:firstLine="${chars * bodySize * 10}"/>`;
+}
+
 
 function linkHref(node: JSONContent): string | null {
     const link = (node.marks ?? []).find((m) => m.type === 'link');

@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
-import { firstStrongDirection, RTL_LETTER } from '../../extensions/ParagraphDirection';
+import { blockDirection, firstStrongDirection, markDirection, RTL_LETTER } from '../../extensions/ParagraphDirection';
 
 /**
  * Which characters of a paragraph Word should treat as right-to-left.
@@ -90,10 +90,23 @@ export function plainText(node: JSONContent): string {
     return (node.content ?? []).map((child) => (child.type === 'footnoteDefinition' ? '' : plainText(child))).join('');
 }
 
+/** A node's words, block by block, without inline code — what the editor counts. */
+function proseOf(node: JSONContent): string {
+    if (node.type === 'text') return node.marks?.some((m) => m.type === 'code') ? ' ' : node.text ?? '';
+    return ' ' + (node.content ?? []).map((child) => (child.type === 'footnoteDefinition' ? '' : proseOf(child))).join('');
+}
+
+/** The editor's `nodeDirection`, on the JSON the exporters walk. */
+export function jsonDirection(node: JSONContent): Dir | null {
+    const prose = proseOf(node);
+    return markDirection(prose.trimStart()) ?? blockDirection(prose) ?? firstStrongDirection(plainText(node));
+}
+
 /**
  * The editor's per-block direction rule (ParagraphDirection.ts), walked in
  * document order by every exporter so Word, PDF and EPUB cannot disagree:
- * a block resolves from its first strong letter, one without inherits the
+ * a block resolves from its own text (a mark at its start, else the way two
+ * thirds of its words run, else its first letter), one without inherits the
  * block before it. A list, quote, table or footnote resolves once from all
  * its text, and the paragraphs inside it take that direction.
  */
@@ -102,7 +115,7 @@ export class DirectionTracker {
 
     /** A container: its own text first, then what its parent forces, then the block before. */
     container(node: JSONContent, forced?: Dir): Dir {
-        const dir = firstStrongDirection(plainText(node)) ?? forced ?? this.inherited;
+        const dir = jsonDirection(node) ?? forced ?? this.inherited;
         this.inherited = dir;
         return dir;
     }
@@ -110,7 +123,7 @@ export class DirectionTracker {
     /** A text block; `forced` is its container's direction. */
     block(node: JSONContent, forced?: Dir): Dir {
         if (forced) return forced;
-        const dir = firstStrongDirection(plainText(node)) ?? this.inherited;
+        const dir = jsonDirection(node) ?? this.inherited;
         this.inherited = dir;
         return dir;
     }

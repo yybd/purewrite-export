@@ -1,8 +1,8 @@
 import type { JSONContent } from '@tiptap/core';
-import { firstStrongDirection } from '../../extensions/ParagraphDirection';
-import { DirectionTracker, plainText } from './direction';
+import { DirectionTracker, jsonDirection, plainText } from './direction';
 import type { ExportChapter, ExportImage } from './docx';
 import { DEFAULT_TEMPLATE, FIRST_LINE_INDENT, type ExportTemplate } from './templates';
+import { indentChars } from '../../extensions/CjkIndent';
 
 /**
  * A folder of chapters as one HTML document laid out for print — what the
@@ -40,7 +40,13 @@ export function firstLineIndentCss(indent: string, gap: string): string {
     // bottom margin (they collapse to zero), so indented paragraphs sit
     // together while headings, lists and quotes keep their space. A margin
     // rather than :has(), which not every EPUB reader knows.
-    return `.chapter > p:not(.figure) + p:not(.figure) { text-indent: ${indent}; margin-top: -${gap}; }`;
+    // A Chinese paragraph opens two characters in, a Japanese one a single
+    // character (CjkIndent.ts); the writer marks them. Every one of them is
+    // indented, the first under a heading too: leaving that one flush is the
+    // Western book's rule. The longer selector wins over the rule above.
+    return `.chapter > p:not(.figure) + p:not(.figure) { text-indent: ${indent}; margin-top: -${gap}; }`
+        + '\n.chapter > p.indent-2:not(.figure):not(.x) { text-indent: 2em; }'
+        + '\n.chapter > p.indent-1:not(.figure):not(.x) { text-indent: 1em; }';
 }
 
 // Characters XML forbids (control characters other than tab and newlines):
@@ -140,7 +146,8 @@ export class HtmlWriter {
                 const tag = node.type === 'heading' ? `h${Math.min(6, Number(node.attrs?.level) || 1)}` : 'p';
                 const align = node.attrs?.textAlign ? ` style="text-align:${escapeHtml(String(node.attrs.textAlign))}"` : '';
                 const imageOnly = (node.content ?? []).length > 0 && (node.content ?? []).every((c) => c.type === 'image');
-                const cls = imageOnly ? ' class="figure"' : '';
+                const chars = node.type === 'paragraph' && !imageOnly ? indentChars(plainText(node)) : null;
+                const cls = imageOnly ? ' class="figure"' : chars ? ` class="indent-${chars}"` : '';
                 let id = '';
                 if (node.type === 'heading' && this.mode !== 'print' && !this.inFootnote) {
                     const anchor = `h${++this.headingNumber}`;
@@ -255,7 +262,7 @@ export class HtmlWriter {
     private footnote(label: string, dir: Dir): string {
         const definition = this.definitions.get(label);
         if (!definition || this.inFootnote) return escapeHtml(`[^${label}]`);
-        const noteDir = firstStrongDirection(plainText(definition)) ?? dir;
+        const noteDir = jsonDirection(definition) ?? dir;
         if (this.mode !== 'print') return this.epubNote(definition, noteDir);
         this.inFootnote = true;
         // Paragraphs of a note as spans: the note itself must stay an inline element for paged.js.

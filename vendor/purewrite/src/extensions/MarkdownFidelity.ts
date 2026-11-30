@@ -31,7 +31,14 @@ import { INLINE_MATH, WIKILINK } from './TextWithCitations';
  * 3. `$$` display math across lines, folded into one line by the paragraph,
  *    is a `rawMarkdown` node. (Inline math and `[[wikilinks]]` are text,
  *    written unescaped: see TextWithCitations.ts.)
- * 4. The writer's own spelling: `*` and `+` bullets, `_em_`, `__strong__`,
+ * 4. Underline, subscript and superscript. Markdown has no syntax for them and
+ *    the serializer wrote nothing at all: the toolbar drew an underline that
+ *    the next save dropped from the file, and the export with it. They are
+ *    written as `<u>`, `<sub>` and `<sup>`, the tags every Markdown reader
+ *    draws, and a matched pair of those tags in a line is read back as the
+ *    mark. A tag with attributes, or one without its partner, is raw HTML as
+ *    before.
+ * 5. The writer's own spelling: `*` and `+` bullets, `_em_`, `__strong__`,
  *    setext headings and a two-space hard break each keep the marker they
  *    were written with. Something new follows the marker the file already
  *    uses most, and the serializer's own where the file has none.
@@ -290,6 +297,41 @@ function setextUnderlines(state: StateCore): void {
     }
 }
 
+/** The marks Markdown has no syntax for, by the tag they are written as. */
+const TAG_MARKS: Record<string, string> = { underline: 'u', subscript: 'sub', superscript: 'sup' };
+const TAG_MARK = new RegExp(`^<(/?)(${Object.values(TAG_MARKS).join('|')})>$`);
+
+// `<u>…</u>` in a line: the pair becomes tokens the renderer writes as the
+// element, which the mark reads. Only a bare tag with its partner in the same
+// line — anything else stays the source it was.
+function pairTagMarks(state: StateCore): void {
+    for (const block of state.tokens) {
+        if (block.type !== 'inline' || !block.children) continue;
+        const open: Array<{ token: Token; tag: string }> = [];
+        for (const token of block.children) {
+            if (token.type !== 'raw_html_inline') continue;
+            const match = TAG_MARK.exec(token.content);
+            if (!match) continue;
+            const tag = match[2];
+            if (!match[1]) {
+                open.push({ token, tag });
+                continue;
+            }
+            let at = open.length - 1;
+            while (at >= 0 && open[at].tag !== tag) at--;
+            if (at < 0) continue;
+            // Openers after it were never closed: they stay raw.
+            const [opener] = open.splice(at);
+            for (const [side, nesting] of [[opener.token, 1], [token, -1]] as const) {
+                side.type = nesting === 1 ? 'tag_mark_open' : 'tag_mark_close';
+                side.tag = tag;
+                side.nesting = nesting;
+                side.content = '';
+            }
+        }
+    }
+}
+
 type RenderRule = (tokens: Token[], idx: number, options: MarkdownIt['options'], env: unknown, self: MarkdownIt['renderer']) => string;
 
 function withMarkup(): RenderRule {
@@ -317,6 +359,7 @@ export function fidelityPlugin(md: MarkdownIt): void {
     const link = ruleFn<InlineRule>(md.inline.ruler, 'link');
     if (link) md.inline.ruler.at('link', keepLinkForm(link));
     md.core.ruler.push('setext_underlines', setextUnderlines);
+    md.core.ruler.push('tag_marks', pairTagMarks);
 
     md.renderer.rules.raw_markdown = (tokens, idx) =>
         `<pre data-raw-markdown="${escapeHtml(tokens[idx].info)}">${escapeHtml(tokens[idx].content)}</pre>\n`;
@@ -570,6 +613,12 @@ function faithfulSerializer(Base: TiptapSerializerClass, editor: Editor, md: () 
             };
             emphasis('italic', () => defaults?.em ?? '*');
             emphasis('bold', () => defaults?.strong ?? '**');
+
+            // Not moved past whitespace: `<u>a </u>` is the same underline in
+            // HTML, and stays as it was written.
+            for (const [name, tag] of Object.entries(TAG_MARKS)) {
+                if (marks[name]) marks[name] = { open: `<${tag}>`, close: `</${tag}>`, mixable: true };
+            }
 
             const link = marks.link;
             if (link && typeof link.close === 'function') {

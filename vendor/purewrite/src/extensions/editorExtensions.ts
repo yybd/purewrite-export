@@ -21,6 +21,7 @@ import { MarkdownFidelity, RawHtml, RawMarkdown } from './MarkdownFidelity';
 import { TemplateGuide } from './TemplateGuide';
 import { CitationView } from './CitationView';
 import { CitationComplete } from './CitationComplete';
+import { CjkIndent } from './CjkIndent';
 
 export interface ImageIO {
     loadImage: ImageLoader;
@@ -115,6 +116,8 @@ export function editorExtensions(images: ImageIO): AnyExtension[] {
     SearchHighlight,
     FocusMode,
     ParagraphDirection,
+    // A Chinese or Japanese paragraph's own first-line indent (see CjkIndent.ts).
+    CjkIndent,
     // A writing template's guidance under its headings — drawn, never saved
     // (see TemplateGuide.ts).
     TemplateGuide,

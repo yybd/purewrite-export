@@ -1,6 +1,7 @@
-PureWrite 8dd74af
+PureWrite 315a45c
 src/extensions/CitationComplete.ts
 src/extensions/CitationView.ts
+src/extensions/CjkIndent.ts
 src/extensions/FocusMode.ts
 src/extensions/Footnotes.ts
 src/extensions/HtmlComment.ts
